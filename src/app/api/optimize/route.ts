@@ -2,8 +2,7 @@
 
 import { NextResponse } from "next/server";
 import { buildMessages, PROMPT_VERSION } from "@/lib/prompt";
-import { openai } from "@/lib/openai";
-import { log } from "console";
+import { getAiClient } from "@/lib/openai";
 
 //OpenAI SDK needs node!
 export const runtime = "nodejs";
@@ -15,7 +14,7 @@ function stripMarkdownFences(s: string) {
 
 export async function POST(req: Request) {
     try{
-        const { jobDescription, latex, model = "gpt-4o-mini", notes} = await req.json();
+        const { jobDescription, latex, model, notes} = await req.json();
 
         if(!jobDescription || !latex) {
             return new NextResponse("Missign Job Description or LaTeX", {status: 400});
@@ -27,8 +26,13 @@ export async function POST(req: Request) {
             userNotes: notes,
         });
 
-        const completion = await openai.chat.completions.create({
-            model,
+        const { client, model: configuredModel, provider } = getAiClient();
+        // Ollama runs whatever local model is configured in model.config.json,
+        // regardless of the (OpenAI-specific) model the UI requested.
+        const modelToUse = provider === "ollama" ? configuredModel : (model || configuredModel);
+
+        const completion = await client.chat.completions.create({
+            model: modelToUse,
             messages,
             temperature: 0.7,
             max_tokens: 6000,

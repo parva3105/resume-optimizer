@@ -19,10 +19,12 @@ npm run test:watch
 | `src/lib/__tests__/utils.test.ts` | ✅ 4/4 passed |
 | `src/lib/__tests__/prompt.test.ts` | ✅ 5/5 passed |
 | `src/lib/__tests__/latex.test.ts` | ⚠️ 5/6 passed, **1 skipped** |
+| `src/lib/__tests__/model-config.test.ts` | ✅ 6/6 passed |
+| `src/lib/__tests__/openai.test.ts` | ✅ 3/3 passed |
 | `src/app/api/optimize/__tests__/route.test.ts` | ✅ 5/5 passed |
 | `src/app/api/compile/__tests__/route.test.ts` | ✅ 4/4 passed |
 
-**Total: 23 passed, 1 skipped, 0 hard failures** in the unit/route test suite.
+**Total: 33 passed, 1 skipped, 0 hard failures** in the unit/route test suite.
 
 The skipped test and two additional issues found via manual end-to-end
 checks are detailed below, since they represent the system **not** working
@@ -103,49 +105,46 @@ local font), so the app *does* run in dev mode — but `npm run build`
 
 ---
 
-## 3. `/api/optimize` returns HTTP 500 — missing `OPENAI_API_KEY`
+## 3. `/api/optimize` returns HTTP 500 — missing `OPENAI_API_KEY` (RESOLVED)
 
 **Command:** `POST /api/optimize` (verified live against `npm run dev`)
-**Status:** FAILS with HTTP 500 and an unhandled server error page
+**Status:** Previously failed with an unhandled module-crash error page;
+**now returns a clean 500 with the error message**.
 
-**Reason for failure:**
-`src/lib/openai.ts` throws at **module load time** if `OPENAI_API_KEY` is
-not set:
+**Original problem:**
+`src/lib/openai.ts` used to throw at **module load time** if
+`OPENAI_API_KEY` was not set, which crashed the entire route module
+(generic Next.js error page with a full server stack trace) instead of
+going through the route's own try/catch.
 
-```ts
-if(!process.env.OPENAI_API_KEY){
-    throw new Error("Missing OpenAI API Key!")
-}
-```
+**Fix applied in this branch:**
+`src/lib/openai.ts` now exports `getAiClient()`, which is called inside
+`POST`'s `try` block (`src/app/api/optimize/route.ts`) and reads the active
+provider from the new `model.config.json` (see "Provider config switch"
+below):
 
-Because `src/app/api/optimize/route.ts` imports this module at the top
-level, the entire route module fails to load, producing a generic 500
-"Missing OpenAI API Key!" Next.js error page (with a full server stack
-trace leaked to the client) instead of the route's own
-try/catch-based error handling.
+- `provider: "openai"` — only now does it check `OPENAI_API_KEY`; if
+  missing, it throws inside the handler's `try`, so the route's existing
+  `catch` returns a clean `500 Missing OpenAI API Key!` text response
+  (verified live).
+- `provider: "ollama"` — `OPENAI_API_KEY` is **not required at all**; the
+  client points at the local Ollama base URL instead (verified live —
+  request reaches `http://localhost:11434/v1` and fails only with
+  "Connection error" because no Ollama server is running in this sandbox).
 
-There is **no `.env` / `.env.local` / `.env.example` file** in the repo
-checked in (it's gitignored), and none was present in this environment, so
-this reproduces out of the box on a fresh checkout.
+There is still **no `.env` / `.env.local` file** checked in (it's
+gitignored); `.env.example` was added documenting `OPENAI_API_KEY` for the
+`"openai"` provider.
 
 **Fixture available:**
-- `src/app/api/optimize/__tests__/route.test.ts` mocks `@/lib/openai`
-  entirely, so the route's own logic (400 on missing fields, 502 on empty
-  model output, 500 + message on thrown errors, markdown-fence stripping)
-  is fully covered and **passes**. The module-load-time crash only
-  reproduces when the real `@/lib/openai` module is loaded without a key.
-
-**To unblock:** create a `.env.local` with a valid key:
-
-```
-OPENAI_API_KEY=sk-...
-```
-
-**Suggested follow-up (not applied in this PR):** move the
-`OPENAI_API_KEY` check out of module scope and into the request handler
-(or lazily instantiate the `OpenAI` client) so a missing key produces a
-clean JSON 4xx/5xx from the route's existing `catch` block instead of
-crashing the whole module/page.
+- `src/app/api/optimize/__tests__/route.test.ts` mocks `@/lib/openai`'s
+  `getAiClient` entirely (400 on missing fields, 502 on empty model output,
+  500 + message on thrown errors, markdown-fence stripping — all pass).
+- `src/lib/__tests__/openai.test.ts` covers `getAiClient` for both
+  providers (OpenAI client config + missing-key error, Ollama client
+  pointed at `model.config.json`'s `ollama.baseUrl`).
+- `src/lib/__tests__/model-config.test.ts` covers loading/validating
+  `model.config.json`.
 
 ---
 
@@ -176,13 +175,45 @@ environment.
 
 ---
 
+---
+
+## Provider config switch (OpenAI ⇄ local Ollama)
+
+Added `model.config.json` at the project root, read by
+`src/lib/model-config.ts` and consumed by `src/lib/openai.ts`'s
+`getAiClient()`:
+
+```json
+{
+  "provider": "openai",
+  "openai": { "defaultModel": "gpt-4o-mini" },
+  "ollama": { "baseUrl": "http://localhost:11434/v1", "model": "llama3" }
+}
+```
+
+- `"provider": "openai"` — uses `OPENAI_API_KEY` from the environment
+  against the real OpenAI API; the UI's selected model overrides
+  `openai.defaultModel` if provided.
+- `"provider": "ollama"` — points the same OpenAI SDK client at a local
+  Ollama instance's OpenAI-compatible endpoint (`ollama.baseUrl`) and
+  always uses `ollama.model`, ignoring `OPENAI_API_KEY` entirely.
+
+Switching providers only requires editing `model.config.json` and
+restarting the server (the config is cached per server process). See the
+README's "Switching between OpenAI and a local Ollama model" section.
+
 ## New files added
 
 ```
 vitest.config.ts
+model.config.json
+.env.example
+src/lib/model-config.ts
 src/lib/__tests__/utils.test.ts
 src/lib/__tests__/prompt.test.ts
 src/lib/__tests__/latex.test.ts
+src/lib/__tests__/model-config.test.ts
+src/lib/__tests__/openai.test.ts
 src/app/api/optimize/__tests__/route.test.ts
 src/app/api/compile/__tests__/route.test.ts
 src/test/fixtures/sample-resume.tex
@@ -193,6 +224,12 @@ src/test/fixtures/sample-job-description.txt
 
 - `src/lib/latex.ts`: exported `sanitizeInput` and `normalizeLatex` (were
   previously un-exported helpers) so they can be unit tested directly.
+- `src/lib/openai.ts`: replaced the eagerly-constructed `openai` client
+  with `getAiClient()`, a provider-aware factory driven by
+  `model.config.json` (see above).
+- `src/app/api/optimize/route.ts`: uses `getAiClient()` instead of the
+  static `openai` import; the requested `model` from the UI is only used
+  for the `"openai"` provider, the `"ollama"` provider always uses
+  `model.config.json`'s `ollama.model`.
 - `package.json`: added `test` (`vitest run`) and `test:watch` (`vitest`)
-  scripts, plus `vitest`, `@vitejs/plugin-react`, and
-  `vite-tsconfig-paths` as dev dependencies.
+  scripts, plus `vitest` and `vite-tsconfig-paths` as dev dependencies.

@@ -20,6 +20,38 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Switching between OpenAI and a local Ollama model
+
+The `/api/optimize` endpoint can talk to either the hosted OpenAI API or a
+local [Ollama](https://ollama.com) instance, controlled entirely by
+`model.config.json` at the project root:
+
+```json
+{
+  "provider": "openai",
+  "openai": {
+    "defaultModel": "gpt-4o-mini"
+  },
+  "ollama": {
+    "baseUrl": "http://localhost:11434/v1",
+    "model": "llama3"
+  }
+}
+```
+
+- **`provider: "openai"`** — uses the OpenAI API. Requires `OPENAI_API_KEY`
+  to be set in `.env.local` (see `.env.example`). The model can still be
+  overridden per-request from the UI's model dropdown; if none is sent,
+  `openai.defaultModel` is used.
+- **`provider: "ollama"`** — points the same OpenAI SDK client at a local
+  Ollama server's OpenAI-compatible endpoint (`ollama.baseUrl`) and always
+  uses `ollama.model`. No `OPENAI_API_KEY` is required in this mode. Make
+  sure `ollama serve` is running and the model has been pulled
+  (e.g. `ollama pull llama3`).
+
+To switch providers, just edit `model.config.json` and restart the dev/prod
+server — no code changes needed.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

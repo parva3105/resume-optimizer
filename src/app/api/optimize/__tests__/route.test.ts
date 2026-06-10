@@ -3,13 +3,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const { mockCreate } = vi.hoisted(() => ({ mockCreate: vi.fn() }));
 
 vi.mock("@/lib/openai", () => ({
-  openai: {
-    chat: {
-      completions: {
-        create: mockCreate,
-      },
-    },
-  },
+  getAiClient: () => ({
+    client: { chat: { completions: { create: mockCreate } } },
+    model: "gpt-4o-mini",
+    provider: "openai",
+  }),
 }));
 
 import { POST } from "@/app/api/optimize/route";
