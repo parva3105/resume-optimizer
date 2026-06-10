@@ -1,0 +1,3 @@
+We are hiring a Software Engineer with experience in React, Node.js, and PostgreSQL.
+The ideal candidate has experience building scalable APIs, working with PowerBI for
+reporting, and is comfortable with CI/CD pipelines and Agile methodologies.

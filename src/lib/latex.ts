@@ -7,13 +7,13 @@ import { promisify } from "util";
 const pExecFile = promisify(execFile);
 
 /** Basic hardening: block shell escapes */
-function sanitizeInput(tex: string) {
+export function sanitizeInput(tex: string) {
   if (tex.includes("\\write18")) throw new Error("Forbidden LaTeX command (\\write18)");
   return tex;
 }
 
 /** Add safe, common packages or wrap bare content so MiKTeX compiles reliably */
-function normalizeLatex(src: string): string {
+export function normalizeLatex(src: string): string {
   // If there is no \documentclass, wrap the content in a minimal document
   if (!/\\documentclass/.test(src)) {
     return [
